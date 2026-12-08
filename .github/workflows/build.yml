@@ -374,6 +374,63 @@ jobs:
             done
           done
           [ "$fail" = 0 ] || { echo "FAIL: a final state differs from the reference" >&2; exit 1; }
+# MODIFIED from upstream (GPLv2 2a notice), 2026-12-07, sdpa-dd-omp-simd-cuda: new job.
+# The --enable-cuda build, in NVIDIA's CUDA image. Runners have no GPU, so this job checks
+# what can be checked without one: the solver builds with the GPU code and the static CUDA
+# runtime, it runs without a GPU or driver and then reproduces the reference final states
+# (also when SDPA_GPU=1 asks for the GPU), and the GPU test builds and reports that there is
+# no device. The GPU arithmetic itself is checked by tests/dd_gpu_check.cpp on a machine
+# with a GPU (see doc/verification.md).
+  cuda:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: build deps
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential autoconf automake libtool xz-utils
+      - uses: actions/checkout@v4
+      - name: configure and make with --enable-cuda
+        run: |
+          set -euo pipefail
+          autoreconf -fi > /dev/null 2>&1
+          ./configure --enable-openmp=yes --enable-cuda \
+            --with-cuda-gencode="-gencode arch=compute_61,code=sm_61" > configure.log \
+            || { tail -30 configure.log >&2; exit 1; }
+          make -j"$(nproc)" > build.log 2>&1 || { tail -40 build.log >&2; exit 1; }
+      - name: the binary contains the GPU path and links the CUDA runtime statically
+        run: |
+          set -euo pipefail
+          nm -C sdpa_dd | grep -c 'Rpotrf_lower_gpu' > /dev/null || { echo "FAIL: no GPU path in sdpa_dd" >&2; exit 1; }
+          if ldd sdpa_dd | grep -c cudart > /dev/null; then echo "FAIL: libcudart is linked dynamically" >&2; exit 1; fi
+          echo "GPU path present, CUDA runtime static"
+      - name: without a GPU the reference final states are reproduced
+        run: |
+          set -euo pipefail
+          fail=0
+          for ref in control1:1d88a6f9f3ab7ea0 theta1:d4b80847e78947d7 truss5:94e6061aefb5163f; do
+            p=${ref%%:*}; want=${ref#*:}
+            xz -dkf "SDPLIB/data/$p.dat-s.xz"
+            for gpu in "SDPA_GPU_MIN_N=1024" "SDPA_GPU=1 SDPA_GPU_MIN_N=1"; do
+              env $gpu SDPA_STATE_DIGEST=1 OMP_NUM_THREADS=2 ./sdpa_dd -ds "SDPLIB/data/$p.dat-s" -o ref.out -p param.sdpa >/dev/null 2>&1 || true
+              got=$(sed -n 's/^stateDigest  = \([0-9a-f]*\).*/\1/p' ref.out)
+              echo "$p ($gpu): $got, reference $want"
+              [ "$got" = "$want" ] || fail=1
+            done
+          done
+          [ "$fail" = 0 ] || { echo "FAIL: a final state differs from the reference" >&2; exit 1; }
+      - name: the GPU test builds and reports that there is no device
+        run: |
+          set -euo pipefail
+          libs=$(sed -n 's/^CUDA_LIBS = //p' Makefile)
+          g++ -O2 -fopenmp -ffp-contract=off -Wall -Wextra -Werror -I mplapack -I external/i/QD/include \
+            tests/dd_gpu_check.cpp mplapack/dd_gpu.o -L external/i/QD/lib -lqd $libs -o dd_gpu_check
+          ./dd_gpu_check | tee gpu.log
+          grep -q '^no usable CUDA device' gpu.log
+          if ./dd_gpu_check --require-gpu > /dev/null; then echo "FAIL: --require-gpu passed without a GPU" >&2; exit 1; fi
 # Job C -- -ftrivial-auto-var-init=zero vs =pattern must give identical output.
 # This is the method that found the iMlaenv block-size bug. ASan cannot see an
 # in-bounds uninitialised stack read; this can.
