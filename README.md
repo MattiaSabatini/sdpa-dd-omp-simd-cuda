@@ -342,6 +342,9 @@ result:
   against QD's scalar statement ([`tests/dd_gpu_check.cpp`](tests/dd_gpu_check.cpp)) and a CI
   job for the GPU build.
 
+The last item is this repository's own, new in `v7.1.3-omp.4-simd.2-cuda.1` (2026-12-08); the
+others are the changes of sdpa-dd-omp-simd `v7.1.3-omp.4-simd.2` (2026-12-06).
+
 All SIMD code is chosen at run time, so one binary runs on any x86-64 CPU. The accumulation
 order is exactly that of sdpa-dd-omp; the parts threaded beyond it never split a sum.
 

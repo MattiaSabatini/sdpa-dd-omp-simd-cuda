@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: >-
   If you use this software, please cite it as below, together with the
   works it is built on (listed under references).
-title: "sdpa-dd-omp-simd: a faster build of the double-double SDP solver SDPA-DD"
+title: "sdpa-dd-omp-simd-cuda: a faster build of the double-double SDP solver SDPA-DD, with optional CUDA support"
 type: software
 authors:
   - family-names: Nakata
@@ -12,10 +12,10 @@ authors:
   - family-names: Sabatini
     given-names: Mattia
     affiliation: "University of Padova"
-version: "v7.1.3-omp.4-simd.2"
-date-released: "2026-12-06"
+version: "v7.1.3-omp.4-simd.2-cuda.1"
+date-released: "2026-12-08"
 license: GPL-3.0-or-later
-repository-code: "https://github.com/MattiaSabatini/sdpa-dd-omp-simd"
+repository-code: "https://github.com/MattiaSabatini/sdpa-dd-omp-simd-cuda"
 keywords:
   - semidefinite programming
   - SDPA
@@ -23,7 +23,15 @@ keywords:
   - multiple precision
   - SIMD
   - OpenMP
+  - CUDA
 references:
+  - type: software
+    title: "sdpa-dd-omp-simd"
+    authors:
+      - family-names: Sabatini
+        given-names: Mattia
+    version: "v7.1.3-omp.4-simd.2"
+    repository-code: "https://github.com/MattiaSabatini/sdpa-dd-omp-simd"
   - type: software
     title: "sdpa-dd-omp"
     authors:
