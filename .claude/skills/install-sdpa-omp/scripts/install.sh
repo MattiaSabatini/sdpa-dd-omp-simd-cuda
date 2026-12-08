@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build, verify and optionally install an sdpa-*-omp solver from the current checkout.
 #
-# Usage:  install.sh [dd|gmp|qd] [--prefix DIR] [--serial] [-h|--help]
+# Usage:  install.sh [dd|gmp|qd] [--prefix DIR] [--serial] [--cuda] [-h|--help]
 #
 # Every step was verified by execution on Ubuntu x86-64 and macOS Apple Silicon. Expected
 # failures (the first SPOOLES pass) are handled in explicit branches; anything else dies
@@ -10,6 +10,10 @@
 #
 # MODIFIED (GPLv2 2a notice), 2026-08-04: build QD with hardware FMA on aarch64 only, and
 # namespace the QD cache by that choice. See git log.
+# MODIFIED (GPLv2 2a notice), 2026-12-08, sdpa-dd-omp-simd-cuda: --cuda builds sdpa-dd with
+# --enable-cuda, checks that the GPU code and the static CUDA runtime are in the binary, and
+# runs tests/dd_gpu_check.cpp, which compares the GPU kernel with QD's scalar arithmetic when
+# a GPU is present.  Verified on Ubuntu 20.04 under WSL2 with CUDA 12.6 from conda.
 set -euo pipefail
 
 QD_VER=2.3.24
@@ -21,11 +25,15 @@ usage() {
     cat <<'EOF'
 Build, verify and optionally install an sdpa-*-omp solver from the current checkout.
 
-Usage:  install.sh [dd|gmp|qd] [--prefix DIR] [--serial] [-h|--help]
+Usage:  install.sh [dd|gmp|qd] [--prefix DIR] [--serial] [--cuda] [-h|--help]
 
   dd|gmp|qd     which solver this checkout is (auto-detected; a mismatch is refused)
   --prefix DIR  after verification, install the binary into DIR/bin
   --serial      build without OpenMP (and verify none is linked)
+  --cuda        sdpa-dd-omp-simd-cuda only: build with GPU support. Needs the CUDA toolkit
+                (nvcc and the static CUDA runtime): put nvcc on PATH or set CUDA_HOME.
+                CUDA_GENCODE="-gencode arch=compute_86,code=sm_86" builds for one GPU only,
+                which compiles faster. The binary also runs without a GPU, on the CPU.
 
 Success ends with DONE; any failure ends with FATAL naming the log to read.
 EOF
@@ -33,7 +41,7 @@ EOF
 }
 note() { echo "==> $*"; }
 
-SOLVER="" PREFIX="" OPENMP=yes
+SOLVER="" PREFIX="" OPENMP=yes CUDA=no
 while [ $# -gt 0 ]; do case "$1" in
   dd|gmp|qd) SOLVER=$1 ;;
   --prefix) { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ]; } \
@@ -42,6 +50,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --prefix=*) PREFIX=${1#--prefix=}
             [ -n "$PREFIX" ] || { echo "--prefix needs a directory argument" >&2; usage 2; } ;;
   --serial) OPENMP=no ;;
+  --cuda) CUDA=yes ;;
   -h|--help) usage 0 ;;
   *) echo "unknown argument: $1" >&2; usage 2 ;;
 esac; shift; done
@@ -62,7 +71,11 @@ if [ -n "$SOLVER" ] && [ "$SOLVER" != "$DETECTED" ]; then
 fi
 SOLVER=$DETECTED
 BIN=sdpa_$SOLVER
-note "solver: sdpa-$SOLVER-omp   openmp: $OPENMP   logs: $LOG"
+if [ "$CUDA" = yes ]; then
+    grep -q "enable-cuda" configure.ac || die "--cuda needs a checkout with GPU support (sdpa-dd-omp-simd-cuda)"
+    if [ "$(uname -s)" = Darwin ]; then die "--cuda: CUDA is not available on macOS"; fi
+fi
+note "solver: sdpa-$SOLVER-omp   openmp: $OPENMP   cuda: $CUDA   logs: $LOG"
 
 OS=$(uname -s)
 NPROC=$( (nproc || sysctl -n hw.ncpu) 2>/dev/null | head -1 )
@@ -86,6 +99,26 @@ fi
 if [ "$SOLVER" != qd ]; then need autoreconf "autoconf automake libtool"; fi
 if [ "$SOLVER" = qd ]; then need curl "curl"; need tar "tar"; fi
 if [ -n "$PREFIX" ]; then need install "coreutils"; fi
+if [ "$CUDA" = yes ]; then
+    # Find nvcc as configure does: $CUDA_HOME/bin, then PATH, then /usr/local/cuda/bin.
+    NVCC=""
+    for c in "${CUDA_HOME:+$CUDA_HOME/bin/nvcc}" "$(command -v nvcc || true)" /usr/local/cuda/bin/nvcc; do
+        if [ -n "$c" ] && [ -x "$c" ]; then NVCC=$c; break; fi
+    done
+    [ -n "$NVCC" ] || die "--cuda: nvcc not found. Install the CUDA toolkit, for example
+       conda create -n cuda -c nvidia/label/cuda-12.6.3 cuda-nvcc cuda-cudart-dev
+       export CUDA_HOME=\"\$(conda info --base)/envs/cuda\"
+       or put nvcc on PATH, or set CUDA_HOME to the toolkit's directory"
+    CUDA_ROOT=$(dirname "$(dirname "$NVCC")")
+    CUDART=""
+    for d in "$CUDA_ROOT/lib64" "$CUDA_ROOT/targets/x86_64-linux/lib" "$CUDA_ROOT/lib"; do
+        if [ -z "$CUDART" ] && [ -f "$d/libcudart_static.a" ]; then CUDART=$d/libcudart_static.a; fi
+    done
+    [ -n "$CUDART" ] || die "--cuda: libcudart_static.a not found under $CUDA_ROOT (with conda: install cuda-cudart-dev)"
+    export CUDA_HOME=$CUDA_ROOT
+    need nm "binutils"
+    note "CUDA: $NVCC ($("$NVCC" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p'))"
+fi
 note "compiler: $GXX   jobs: $NPROC"
 
 # ---- flags: explicit, auditable ---------------------------------------------
@@ -104,7 +137,12 @@ gmp)
     fi
     CFG+=(--enable-openmp="$OPENMP")
     ;;
-dd) CFG+=(--enable-openmp="$OPENMP") ;;
+dd) CFG+=(--enable-openmp="$OPENMP")
+    if [ "$CUDA" = yes ]; then
+        CFG+=(--enable-cuda)
+        if [ -n "${CUDA_GENCODE:-}" ]; then CFG+=(--with-cuda-gencode="$CUDA_GENCODE"); fi
+    fi
+    ;;
 qd)
     # TRAP: QD must be built with the SAME compiler family. Homebrew's qd bottle is
     # clang/libc++ and fails to link against g++ (missing ostream operator<<).
@@ -245,6 +283,25 @@ OBJ=$(grep -m1 objValPrimal "$LOG/example.result" 2>/dev/null | sed 's/.*= *//' 
 case "$OBJ" in -4.19*|-4.1899*) : ;; *) die "example objective $OBJ != expected -4.19e+01" ;; esac
 note "example solved: objValPrimal = $OBJ   (OpenMP runtime markers: $HAVE_OMP)"
 
+if [ "$CUDA" = yes ]; then
+    # grep -c reads all of its input: grep -q under pipefail can kill nm with SIGPIPE.
+    [ "$(nm -C "$BIN" | grep -c 'Rpotrf_lower_gpu' || true)" -gt 0 ] || die "--cuda: no GPU code in $BIN; see $LOG/configure.log"
+    [ "$(ldd "$BIN" | grep -c cudart || true)" -eq 0 ] || die "--cuda: the CUDA runtime is linked dynamically; the binary would not run without it"
+    note "GPU code compiled in, CUDA runtime linked statically"
+    CUDA_LIBS=$(sed -n 's/^CUDA_LIBS = //p' Makefile)
+    # shellcheck disable=SC2086  # CUDA_LIBS is a list of linker flags
+    "$GXX" -O2 $OMP_FLAG -ffp-contract=off -I mplapack -I external/i/QD/include tests/dd_gpu_check.cpp \
+        mplapack/dd_gpu.o -L external/i/QD/lib -lqd $CUDA_LIBS -o "$LOG/dd_gpu_check" >"$LOG/gpu-check-build.log" 2>&1 \
+        || die "--cuda: the GPU kernel test does not build; see $LOG/gpu-check-build.log"
+    "$LOG/dd_gpu_check" >"$LOG/gpu-check.log" 2>&1 \
+        || die "--cuda: the GPU kernel test FAILED: the GPU does not compute the same bits as the CPU; see $LOG/gpu-check.log"
+    if grep -q '^no usable CUDA device' "$LOG/gpu-check.log"; then
+        note "no usable GPU on this machine: the binary runs on the CPU, with the same results"
+    else
+        note "GPU kernel test on $(sed -n 's/^device: //p' "$LOG/gpu-check.log"): $(tail -1 "$LOG/gpu-check.log")"
+    fi
+fi
+
 if [ -n "$PREFIX" ]; then
     install -d "$PREFIX/bin" || die "cannot create $PREFIX/bin"
     install -m 0755 "$BIN" "$PREFIX/bin/$BIN" || die "cannot install to $PREFIX/bin/$BIN"
@@ -252,6 +309,9 @@ if [ -n "$PREFIX" ]; then
 fi
 
 rm -rf "$LOG"
+if [ "$CUDA" = yes ]; then
+    note "GPU build: the solver measures the GPU and uses it only if it is at least as fast as the CPU; SDPA_GPU_TRACE=1 shows what it decides."
+fi
 if [ "$OPENMP" = yes ]; then
     note "DONE. Run with OMP_NUM_THREADS=<one socket's physical cores>; pin with taskset/OMP_PLACES=cores on Linux."
 else

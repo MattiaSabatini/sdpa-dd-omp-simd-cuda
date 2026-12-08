@@ -17,7 +17,16 @@ From the repository root:
 bash .claude/skills/install-sdpa-omp/scripts/install.sh            # auto-detects the solver
 bash .claude/skills/install-sdpa-omp/scripts/install.sh --prefix ~/.local   # also installs
 bash .claude/skills/install-sdpa-omp/scripts/install.sh --serial   # no-OpenMP build
+bash .claude/skills/install-sdpa-omp/scripts/install.sh --cuda     # sdpa-dd-omp-simd-cuda: GPU build
 ```
+
+`--cuda` (only in sdpa-dd-omp-simd-cuda) needs the CUDA toolkit: `nvcc` on `PATH` or
+`CUDA_HOME` set. Without one, the script stops and prints a conda command that installs it.
+After the build it checks that the GPU code and the static CUDA runtime are in the binary and,
+when a GPU is present, runs `tests/dd_gpu_check.cpp`, which must report no difference between
+the GPU kernel and QD's scalar arithmetic. `CUDA_GENCODE="-gencode arch=compute_86,code=sm_86"`
+builds for one GPU only, which compiles faster. The `--cuda` path was verified on Ubuntu 20.04
+under WSL2 with CUDA 12.6 from conda, not on macOS, where CUDA does not exist.
 
 (That path is where this skill is packaged inside each fork repository. If the skill was
 loaded from somewhere else, run the `scripts/install.sh` that sits next to this SKILL.md.)
@@ -66,6 +75,9 @@ To install a sibling solver, clone it first (they are separate repositories):
 | gmp macOS: GMP test-suite `Bus error: 10` | bundled GMP 6.2.1 predates arm64 | `--with-system-gmp` against `brew install gmp` (script does) |
 | threaded run not faster | binary is serial, or threads unpinned/oversubscribed | check gomp linkage (qd is static: use `nm \| grep GOMP`, not ldd); pin cores |
 | qd timings look worse with more threads *in old builds* | upstream's clock reported process CPU time | this fork fixes it; distrust any historical sdpa-qd self-reported timing |
+| `--cuda`: `nvcc not found` | no CUDA toolkit on `PATH` | install one (the script prints a conda command) and set `CUDA_HOME` |
+| `--cuda`: `libcudart_static.a not found` | toolkit without the static runtime | with conda, install `cuda-cudart-dev` (it brings `cuda-cudart-static`) |
+| `--cuda`: GPU build never uses the GPU | the GPU measured slower than the CPU, or the matrices are below order 1024 | expected on most consumer GPUs; `SDPA_GPU_TRACE=1` shows the decision, `SDPA_GPU=1` forces the GPU |
 
 ## Facts worth knowing while assisting
 
@@ -80,6 +92,8 @@ To install a sibling solver, clone it first (they are separate repositories):
   pre-existing local edits; then `git checkout -- <file>` explicitly by name. Leave
   `aclocal.m4` and the qd config files alone before building again in the same tree.
 - A serial build (`--serial`) is legitimate and CI-checked, not a failure mode.
+- A `--cuda` build that runs on a machine without a GPU, or without the NVIDIA driver, runs on
+  the CPU with the same results; that is by design (the CUDA runtime is linked statically).
 - Expected example objective: dd/qd `-4.1899999999999999e+01`, gmp `-4.1900000000000000e+01`
   (gmp at its default 256-bit working precision).
 - The three forks share design but not build systems; do not copy fixes across them blindly —
