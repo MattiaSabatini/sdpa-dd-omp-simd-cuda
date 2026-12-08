@@ -43,3 +43,14 @@ the Cholesky update:
 |---|---|
 | `tiles/phases.tsv` | Full solves at 4 threads, one binary run with `SDPA_GEMM_TILES=0` (`before`) and without it (`after`), in the order before, after, after, before per round: build, problem, round, total seconds, Cholesky seconds, `Make bMat` seconds (SDPA's timers), final-state digest |
 | `tiles/battery-avx512.tsv`, `tiles/battery-avx2.tsv` | Battery of the code with the tiles, at its default level and with `SDPA_SIMD=2`; all 13/13 give the digests of `ref.tsv` |
+
+`gpu/` (2026-12-07, same machine with its GeForce MX350, GCC 9.4, CUDA 12.6) belongs to the GPU
+build of this repository:
+
+| File | What it holds |
+|---|---|
+| `gpu/battery-gpu-off.tsv` | Battery of the GPU build with `SDPA_GPU=0` (CPU only); 13/13 give the digests of `ref.tsv` |
+| `gpu/battery-gpu-half.tsv` | The same with `SDPA_GPU_MIN_N=1 SDPA_GPU_SHARE=0.5`: the GPU computes half of the rows of every trailing update, in every dense Cholesky factorisation of every problem; 13/13 |
+| `gpu/battery-gpu-all.tsv` | The same with `SDPA_GPU_MIN_N=1 SDPA_GPU_SHARE=1`: the GPU computes all of them; 13/13 |
+| `gpu/sweep.tsv` | Full solves (night of 2026-12-07) with the GPU off (`SDPA_GPU=0`) and forced on (`SDPA_GPU=1`, split by measured speed), one binary, 4 threads pinned to one core each, each round in the order off, on, on, off (3 rounds for theta3 and theta4, 2 for theta5, 1 for theta6): problem, Schur order m, round, gpu, wall seconds, Cholesky seconds, `Make bMat` seconds (SDPA's timers), mean percentage of the rows the GPU computed, GPU temperature at the start (°C), final-state digest. The digests are the same with the GPU off and on. theta3 stays below the work at which rows go to the GPU, so both of its modes run the same computation: their spread is this laptop's run-to-run noise |
+| `gpu/sweep-windows-cpu.tsv` | Total CPU use of the Windows host, about once a minute during the sweep (the sweep alone uses about half): local time, percent |

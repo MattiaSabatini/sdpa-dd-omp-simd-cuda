@@ -46,6 +46,17 @@ A later change computes the Cholesky trailing update (`Rgemm_NT_omp`) by registe
 battery gives the digests of `ref.tsv` with the tiles, at the default level and with
 `SDPA_SIMD=2` (raw rows in [`bench/repro/results/tiles/`](../bench/repro/results/tiles/)).
 
+The GPU build of this repository changes where the same update is computed, not what it
+computes:
+
+| Change | Why the result cannot change |
+|---|---|
+| The rows of each trailing update of `Rpotrf` (lower case) are split between the CPU and the GPU | Each element is computed by exactly one side, from the same inputs: `T = alpha*B` and its zero mask are formed on the host for both, and every finished panel is on the GPU before it is used. The GPU kernel (`dd_madd` in `mplapack/dd_gpu.cu`) runs the binary64 operations of one CPU lane in the same order of `l`, with the exact product error by one `fma`, as the CPU's `fmsub`, and every other operation as a `_rn` intrinsic, which the compiler never fuses (`-fmad=false` as well) |
+
+The split is chosen at run time from measured speeds, so it can differ from run to run, but it
+only decides which side computes an element: the result does not depend on it. The checks are
+under [GPU checks](#gpu-checks).
+
 The argument assumes that no binary64 product overflows, or underflows into the subnormal range.
 That is far from the magnitudes an SDP produces, but it is an assumption.
 
@@ -74,6 +85,37 @@ scalar loops forced and commit 7 also on the AVX2 path; each matched the referen
 compiles without warnings and carries the licence notices that `check_notices.sh` requires. Raw
 rows: `ref.tsv` and `simd-*.tsv` in [`bench/repro/results/`](../bench/repro/results/).
 
+## GPU checks
+
+Run on the test laptop's GeForce MX350 (compute capability 6.1, CUDA 12.6, driver 582.28), with
+the GPU build of this repository:
+
+- **Kernel test.** [`tests/dd_gpu_check.cpp`](../tests/dd_gpu_check.cpp) sends matrices of
+  operands drawn as in the SIMD kernel test (zeros, signed zeros, exact cancellations,
+  infinities, NaN) to the GPU, runs the trailing update on random blocks (every block width from
+  1 to 64, k from 0 to n − jb, zero entries of B skipped) and requires the bits of QD's scalar
+  `C += T*A` on the whole matrix: 400 cases, no difference. A reference written as
+  `C = C + T*A`, which QD evaluates with a different order of additions, differed in 391 of the
+  400 cases, so the test does see a change in the last bit.
+- **Battery.** The [battery](#the-reproducibility-battery) gives the digests of `ref.tsv` on all
+  13 problems with the GPU off, with the GPU computing half of the rows of every trailing update
+  and with the GPU computing all of them. `SDPA_GPU_MIN_N=1` sends every dense Cholesky
+  factorisation to the GPU, however small: the Schur complement matrix and the dense blocks of
+  X and Z. By default only matrices of order 1024 or more go there.
+- **Split by measured speed.** In the timing sweep described in the README (theta3 to theta6,
+  36 full solves with the GPU off and forced on, the rows split by measured speed), each problem
+  gave one digest in both modes.
+
+| GPU build, MX350 | One digest per problem, across threads and repeats | Same digests as sdpa-dd-omp `ba78286` |
+|---|:---:|:---:|
+| `SDPA_GPU=0` (CPU only) | 13/13 | **13/13** |
+| `SDPA_GPU_MIN_N=1 SDPA_GPU_SHARE=0.5` (half of the rows on the GPU) | 13/13 | **13/13** |
+| `SDPA_GPU_MIN_N=1 SDPA_GPU_SHARE=1` (all rows on the GPU) | 13/13 | **13/13** |
+
+Raw rows: [`bench/repro/results/gpu/`](../bench/repro/results/gpu/). Without a GPU or without
+the NVIDIA driver, the GPU build runs on the CPU and gives the same digests; CI checks this on
+every push.
+
 ## Entry-by-entry check of the F3 assembly
 
 `SDPA_F3_CHECK=1` recomputes every SIMD-computed F3 entry with the scalar `calF3` and aborts on
@@ -93,7 +135,7 @@ every push, together with `control1` and `theta1`, for the generic and the FMA b
 
 The relevant sdpa-dd-omp CI checks pass unchanged: the kernel accumulation-form invariant, 1
 thread against 8 threads on `example1`, `overflow_guards`, `omp_datasharing` and the
-licence-notice checker. Four steps are added:
+licence-notice checker. Five steps are added:
 
 - **Make-time flag override.** A build with overridden `CXXFLAGS` must contain no fused
   multiply-add instructions in the double-double code outside the intended `fmsub` of the SIMD
@@ -111,6 +153,12 @@ licence-notice checker. Four steps are added:
   on the scalar loops, must give the digests of `ref.tsv`, computed with sdpa-dd-omp on the
   laptop. This runs on the default build and on the FMA build (`--enable-qd-fma=gnu`, `-mfma`),
   whose bundled QD must have FMA turned on.
+- **GPU build.** A job builds with `--enable-cuda` in NVIDIA's CUDA image. Runners have no GPU,
+  so it checks that the GPU path is in the binary, that the CUDA runtime is linked statically,
+  that the binary reproduces the reference final states of `control1`, `theta1` and `truss5`
+  without a GPU (also with `SDPA_GPU=1`), and that `tests/dd_gpu_check.cpp` builds and reports
+  the missing device. The GPU arithmetic itself is checked on a machine with a GPU, as described
+  under [GPU checks](#gpu-checks).
 
 ## Platform support
 
@@ -129,7 +177,8 @@ use WSL2) and returns the same results everywhere. The speed-ups that apply depe
 ran all three paths (scalar, AVX2 via `SDPA_SIMD=2`, AVX-512). CI runs the F3 check and the
 reference final states on every push; on the runners seen so far (AMD EPYC 9V74, Zen 4) that
 exercises the AVX-512, AVX2 and scalar paths. A CPU without AVX-512, a CPU without AVX2, macOS and aarch64 have
-**not** run these changes. The argument above does not depend on the vendor, but if you publish
+**not** run these changes. The GPU build has run on one GPU only, the laptop's GeForce MX350
+(compute capability 6.1). The argument above does not depend on the vendor, but if you publish
 results computed on another platform, run [the verification](#verify-a-build-yourself) there
 first.
 
