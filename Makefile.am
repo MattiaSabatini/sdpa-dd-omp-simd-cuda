@@ -67,9 +67,25 @@ sdpa_dd_LDADD = $(pthread_lib) -L$(SPOOLES_LIBDIR) -lspooles -L$(QD_LIBDIR) -lqd
 # the pin in CXXFLAGS (the default build) it appears twice, and the object code is unchanged.
 sdpa_dd_CXXFLAGS= $(OPENMP_CXXFLAGS) $(pthread_cflags) -I$(SPOOLES_INCLUDEDIR) -DUseMETIS=0 -I$(QD_INCLUDEDIR) $(OPENMPFLAGS) -I$(MPLAPACK_INCLUDEDIR) $(FPCONTRACT_FLAG)
 
+# MODIFIED from upstream (GPLv2 2a notice), 2026-12-06, sdpa-dd-omp-simd-cuda: with --enable-cuda,
+# build the GPU code (mplapack/dd_gpu.cu with nvcc, mplapack/Rpotrf_gpu.cpp) into the solver.
+if ENABLE_CUDA
+sdpa_dd_SOURCES += mplapack/Rpotrf_gpu.cpp mplapack/dd_gpu.h
+sdpa_dd_CXXFLAGS += -DSDPA_HAVE_CUDA
+sdpa_dd_LDADD += mplapack/dd_gpu.$(OBJEXT) $(CUDA_LIBS)
+EXTRA_sdpa_dd_DEPENDENCIES = mplapack/dd_gpu.$(OBJEXT)
+CLEANFILES = mplapack/dd_gpu.$(OBJEXT)
+# -fmad=false: no contraction anywhere in the device code (the kernel also uses only the
+# _rn intrinsics, which are never contracted).
+mplapack/dd_gpu.$(OBJEXT): $(srcdir)/mplapack/dd_gpu.cu $(srcdir)/mplapack/dd_gpu.h
+	@$(MKDIR_P) mplapack
+	$(NVCC) -O3 -fmad=false -std=c++14 $(CUDA_GENCODE) -Xcompiler "-fPIC $(OPENMP_CXXFLAGS) -ffp-contract=off" -c $(srcdir)/mplapack/dd_gpu.cu -o $@
+endif
+
 SUBDIRS = external
 
 EXTRA_DIST = \
+mplapack/dd_gpu.cu \
 example1.dat \
 example1.dat-s \
 example1.ini \

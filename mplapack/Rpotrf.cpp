@@ -29,6 +29,15 @@
 #include <mpblas_dd.h>
 #include <mplapack_dd.h>
 
+/* MODIFIED from upstream (BSD 2-clause; this file is BSD-licensed MPLAPACK, not GPL -- the
+   original copyright notice above is retained and the change is recorded here), 2026-12-06:
+   in a build configured with --enable-cuda the lower blocked case may be handed to
+   Rpotrf_lower_gpu (Rpotrf_gpu.cpp), which runs the same steps and shares the trailing
+   updates with a GPU.  It returns false when it does not apply, and the code below runs. */
+#ifdef SDPA_HAVE_CUDA
+bool Rpotrf_lower_gpu(mplapackint n, dd_real *a, mplapackint lda, mplapackint nb, mplapackint &info);
+#endif
+
 void Rpotrf(const char *uplo, mplapackint const n, dd_real *a, mplapackint const lda, mplapackint &info) {
     bool upper = false;
     mplapackint nb = 0;
@@ -121,6 +130,11 @@ void Rpotrf(const char *uplo, mplapackint const n, dd_real *a, mplapackint const
             //
             //           Compute the Cholesky factorization A = L*L**T.
             //
+#ifdef SDPA_HAVE_CUDA
+            if (Rpotrf_lower_gpu(n, a, lda, nb, info)) {
+                return;
+            }
+#endif
             for (j = 1; j <= n; j = j + nb) {
                 //
                 //              Update and factorize the current diagonal block and test

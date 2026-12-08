@@ -409,6 +409,48 @@ AM_CONDITIONAL(SYSTEM_MPLAPACK, test x$with_system_mplapack = xyes)
 AC_SUBST(MPLAPACK_LIBDIR)
 AC_SUBST(MPLAPACK_INCLUDEDIR)
 
+dnl MODIFIED from upstream (GPLv2 2a notice), 2026-12-06, sdpa-dd-omp-simd-cuda: optional CUDA
+dnl support.  A GPU shares the trailing updates of the blocked Cholesky factorization of the
+dnl Schur complement matrix (mplapack/dd_gpu.cu, mplapack/Rpotrf_gpu.cpp).  The CUDA runtime
+dnl is linked statically, so the binary also runs on a machine without a GPU or without the
+dnl NVIDIA driver, using the CPU only.  The GPU reproduces the arithmetic of the
+dnl --enable-fp-contract=off build, so it requires that build.
+AC_ARG_ENABLE(cuda,
+[  --enable-cuda           share the Schur complement Cholesky with a CUDA GPU (default: no)],
+[enable_cuda=$enableval], [enable_cuda=no])
+AC_ARG_WITH(cuda-gencode,
+[  --with-cuda-gencode=FLAGS  nvcc -gencode flags (default: sm_61 to sm_90, plus PTX)],
+[CUDA_GENCODE=$withval], [CUDA_GENCODE=""])
+if test "x$enable_cuda" = xyes; then
+  if test "x$fp_contract_mode" != xoff; then
+    AC_MSG_ERROR([--enable-cuda requires --enable-fp-contract=off])
+  fi
+  AC_PATH_PROG(NVCC, nvcc, no, [$CUDA_HOME/bin$PATH_SEPARATOR$PATH$PATH_SEPARATOR/usr/local/cuda/bin])
+  if test "x$NVCC" = xno; then
+    AC_MSG_ERROR([nvcc not found: add it to PATH or set CUDA_HOME])
+  fi
+  cuda_root=`dirname "$NVCC"`
+  cuda_root=`dirname "$cuda_root"`
+  CUDA_LIBDIR=""
+  for d in "$cuda_root/lib64" "$cuda_root/targets/x86_64-linux/lib" "$cuda_root/lib"; do
+    if test -z "$CUDA_LIBDIR" && test -f "$d/libcudart_static.a"; then CUDA_LIBDIR="$d"; fi
+  done
+  if test -z "$CUDA_LIBDIR"; then
+    AC_MSG_ERROR([libcudart_static.a not found under $cuda_root])
+  fi
+  CUDA_LIBS="-L$CUDA_LIBDIR -lcudart_static -ldl -lrt -lpthread"
+  if test "x$CUDA_GENCODE" = x; then
+    for sm in 61 70 75 80 86 89 90; do
+      CUDA_GENCODE="$CUDA_GENCODE -gencode arch=compute_$sm,code=sm_$sm"
+    done
+    CUDA_GENCODE="$CUDA_GENCODE -gencode arch=compute_90,code=compute_90"
+  fi
+fi
+AM_CONDITIONAL(ENABLE_CUDA, test "x$enable_cuda" = xyes)
+AC_SUBST(NVCC)
+AC_SUBST(CUDA_LIBS)
+AC_SUBST(CUDA_GENCODE)
+
 AC_CONFIG_FILES([
 external/Makefile
 external/spooles/Makefile
