@@ -360,6 +360,10 @@ jobs:
           g++ -O2 -mfma -ffp-contract=off -I mplapack -I "$d/external/i/QD/include" \
             tests/dd_simd_check.cpp -L "$d/external/i/QD/lib" -lqd -o dd_simd_check_fma
           ./dd_simd_check_fma | grep -E '^SIMD level|cases'
+          g++ -O2 -mfma -ffp-contract=off -fopenmp -I mplapack -I "$d/external/i/QD/include" \
+            tests/gemm_tail_check.cpp "$d/mplapack/sdpa_dd-Rgemm_NT_omp.o" \
+            -L "$d/external/i/QD/lib" -lqd -o /tmp/dd_tail_check
+          OMP_NUM_THREADS=2 /tmp/dd_tail_check
           fail=0
           for ref in control1:1d88a6f9f3ab7ea0 theta1:d4b80847e78947d7 truss5:94e6061aefb5163f; do
             p=${ref%%:*}; want=${ref#*:}
