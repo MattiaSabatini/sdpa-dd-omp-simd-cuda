@@ -1,4 +1,6 @@
-// NEW FILE (GPLv3 or later). Regression test for partial Cholesky update tiles.
+/* Regression test for partial Cholesky update tiles.
+   Distributed under the GNU General Public License version 3 or later; see LICENSE. */
+/* NEW FILE (GPLv3 or later), 2026-12-11: compare the production update with its scalar reference. */
 #include <mpblas_dd.h>
 #include <cstdio>
 #include <cstring>
