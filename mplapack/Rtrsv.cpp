@@ -26,7 +26,7 @@
  *
  */
 
-/* Modified 2026-12-11: use the SIMD axmy kernel for contiguous lower forward substitution. */
+/* MODIFIED from upstream (BSD 2-clause), 2026-12-11: use the SIMD axmy kernel for contiguous lower forward substitution. */
 #include <mpblas_dd.h>
 #include "dd_simd.h"
 
