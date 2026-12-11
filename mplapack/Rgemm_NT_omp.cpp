@@ -46,8 +46,9 @@
    register tiles of 4 rows x 4 columns (dd_simd::gemm_nt_tile_avx2).  Every element of C gets
    the same operations in the same order as in the loop below -- the same temp = alpha * B,
    the same zero test, the axpy statement for l = 0, 1, ..., k-1 -- so the result is the same;
-   only the order in which DIFFERENT elements are visited changes.  Rows that do not fill a
-   tile run the scalar statement, which gives the same result as the vector one. */
+   only the order in which DIFFERENT elements are visited changes. */
+/* MODIFIED from upstream (BSD 2-clause), 2026-12-11: process a partial row
+   tile in the same team, packing valid rows into a bounded scratch block. */
 static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd_real &alpha, const dd_real *A, mplapackint lda, const dd_real *B, mplapackint ldb, dd_real *C, mplapackint ldc) {
     // Keep the four column coefficients used together contiguous across
     // successive k steps, including padding on the final narrow panel.
@@ -76,8 +77,32 @@ static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (long it = 0; it < tiles; it++) {
+        for (long it = 0; it < tiles + (m % 4 != 0); it++) {
             const long i0 = 4 * it;
+            if (it == tiles) {
+                // Reuse the same arithmetic on the last one to three rows.
+                // Duplicate the last valid row in unused lanes; never read padding.
+                const int rows = (int)(m - i0);
+                for (mplapackint l = 0; l < k; ++l)
+                    for (int r = 0; r < 4; ++r) {
+                        const dd_real &v = A[i0 + std::min(r, rows - 1) + l * lda];
+                        Ap[8*l+r] = v.x[0];
+                        Ap[8*l+4+r] = v.x[1];
+                    }
+                for (mplapackint c0 = 0; c0 < n; c0 += 4) {
+                    dd_real scratch[16];
+                    const int cols = (int)std::min((mplapackint)4, n-c0);
+                    for (int c = 0; c < cols; ++c)
+                        for (int r = 0; r < 4; ++r)
+                            scratch[4*c+r] = C[i0+std::min(r,rows-1)+(c0+c)*ldc];
+                    dd_simd::gemm_nt_tile_avx2(k, Ap.data(), T.data()+2*(size_t)c0*k,
+                        M.data()+(size_t)c0*k, 4, scratch, 4, cols);
+                    for (int c = 0; c < cols; ++c)
+                        for (int r = 0; r < rows; ++r)
+                            C[i0+r+(c0+c)*ldc] = scratch[4*c+r];
+                }
+                continue;
+            }
             for (mplapackint l = 0; l < k; l++) {
                 for (int r = 0; r < 4; r++) {
                     Ap[8 * l + r] = A[i0 + r + l * lda].x[0];
@@ -86,20 +111,6 @@ static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd
             }
             for (mplapackint c0 = 0; c0 < n; c0 += 4)
                 dd_simd::gemm_nt_tile_avx2(k, Ap.data(), T.data() + 2 * (size_t)c0 * k, M.data() + (size_t)c0 * k, 4, C + i0 + c0 * ldc, ldc, (int)std::min((mplapackint)4, n - c0));
-        }
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-        for (mplapackint i = 4 * tiles; i < m; i++) {
-            for (mplapackint c = 0; c < n; c++) {
-                for (mplapackint l = 0; l < k; l++) {
-                    const size_t offset = ((size_t)(c / 4) * k + l) * 4 + c % 4;
-                    if (M[offset]) {
-                        const dd_real t(T[2 * offset], T[2 * offset + 1]);
-                        C[i + c * ldc] += t * A[i + l * lda];
-                    }
-                }
-            }
         }
     }
 }
