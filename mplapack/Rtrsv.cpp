@@ -26,7 +26,9 @@
  *
  */
 
+/* Modified 2026-12-11: use the SIMD axmy kernel for contiguous lower forward substitution. */
 #include <mpblas_dd.h>
+#include "dd_simd.h"
 
 void Rtrsv(const char *uplo, const char *trans, const char *diag, mplapackint const n, dd_real *a, mplapackint const lda, dd_real *x, mplapackint const incx) {
     //
@@ -142,9 +144,8 @@ void Rtrsv(const char *uplo, const char *trans, const char *diag, mplapackint co
                             x[j - 1] = x[j - 1] / a[(j - 1) + (j - 1) * lda];
                         }
                         temp = x[j - 1];
-                        for (i = j + 1; i <= n; i = i + 1) {
-                            x[i - 1] = x[i - 1] - temp * a[(i - 1) + (j - 1) * lda];
-                        }
+                        if (j < n)
+                            dd_simd::axmy(n - j, temp, a + j + (j - 1) * lda, x + j);
                     }
                 }
             } else {

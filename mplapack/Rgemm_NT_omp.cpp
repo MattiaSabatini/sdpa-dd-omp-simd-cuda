@@ -29,6 +29,7 @@
  */
 /* MODIFIED from upstream (BSD 2-clause; this file is BSD-licensed MPLAPACK, not GPL -- the original copyright notice above is retained and the change is recorded here), 2026-07-31: restored netlib dgemm zero-skip. See git log. */
 /* MODIFIED from upstream (BSD 2-clause; this file is BSD-licensed MPLAPACK, not GPL -- the original copyright notice above is retained and the change is recorded here), 2026-07-31: OpenMP gated on work, width and nesting. See git log. */
+/* Modified 2026-12-11: pack each four-column coefficient panel in consumption order. */
 #include <mpblas_dd.h>
 /* MODIFIED from upstream (BSD 2-clause), 2026-11-30, sdpa-dd-omp-simd: innermost axpy loop replaced by dd_simd::axpy, which gives the same results (see dd_simd.h). */
 #include "dd_simd.h"
@@ -48,8 +49,11 @@
    only the order in which DIFFERENT elements are visited changes.  Rows that do not fill a
    tile run the scalar statement, which gives the same result as the vector one. */
 static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd_real &alpha, const dd_real *A, mplapackint lda, const dd_real *B, mplapackint ldb, dd_real *C, mplapackint ldc) {
-    std::vector<double> T(2 * (size_t)n * k);
-    std::vector<unsigned char> M((size_t)n * k);
+    // Keep the four column coefficients used together contiguous across
+    // successive k steps, including padding on the final narrow panel.
+    const size_t panels = ((size_t)n + 3) / 4;
+    std::vector<double> T(8 * panels * k);
+    std::vector<unsigned char> M(4 * panels * k);
     const long tiles = m / 4;
 #ifdef _OPENMP
 #pragma omp parallel if ((double)m * (double)n * (double)k >= MPLAPACK_OMP_MIN_GEMM_WORK && m >= 64 && !omp_in_parallel())
@@ -61,10 +65,11 @@ static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd
         for (mplapackint l = 0; l < k; l++) {
             for (mplapackint c = 0; c < n; c++) {
                 const dd_real &b = B[c + l * ldb];
-                M[c + l * n] = (b != 0.0);
+                const size_t offset = ((size_t)(c / 4) * k + l) * 4 + c % 4;
+                M[offset] = (b != 0.0);
                 const dd_real t = alpha * b;
-                T[2 * (c + l * n)] = t.x[0];
-                T[2 * (c + l * n) + 1] = t.x[1];
+                T[2 * offset] = t.x[0];
+                T[2 * offset + 1] = t.x[1];
             }
         }
         std::vector<double> Ap(8 * (size_t)k);
@@ -80,7 +85,7 @@ static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd
                 }
             }
             for (mplapackint c0 = 0; c0 < n; c0 += 4)
-                dd_simd::gemm_nt_tile_avx2(k, Ap.data(), T.data() + 2 * c0, M.data() + c0, n, C + i0 + c0 * ldc, ldc, (int)std::min((mplapackint)4, n - c0));
+                dd_simd::gemm_nt_tile_avx2(k, Ap.data(), T.data() + 2 * (size_t)c0 * k, M.data() + (size_t)c0 * k, 4, C + i0 + c0 * ldc, ldc, (int)std::min((mplapackint)4, n - c0));
         }
 #ifdef _OPENMP
 #pragma omp for schedule(static)
@@ -88,8 +93,9 @@ static void Rgemm_NT_tiled(mplapackint m, mplapackint n, mplapackint k, const dd
         for (mplapackint i = 4 * tiles; i < m; i++) {
             for (mplapackint c = 0; c < n; c++) {
                 for (mplapackint l = 0; l < k; l++) {
-                    if (M[c + l * n]) {
-                        const dd_real t(T[2 * (c + l * n)], T[2 * (c + l * n) + 1]);
+                    const size_t offset = ((size_t)(c / 4) * k + l) * 4 + c % 4;
+                    if (M[offset]) {
+                        const dd_real t(T[2 * offset], T[2 * offset + 1]);
                         C[i + c * ldc] += t * A[i + l * lda];
                     }
                 }
