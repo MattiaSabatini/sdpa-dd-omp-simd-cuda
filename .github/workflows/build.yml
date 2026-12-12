@@ -364,6 +364,12 @@ jobs:
             tests/gemm_tail_check.cpp "$d/mplapack/sdpa_dd-Rgemm_NT_omp.o" \
             -L "$d/external/i/QD/lib" -lqd -o /tmp/dd_tail_check
           OMP_NUM_THREADS=2 /tmp/dd_tail_check
+          g++ -O2 -mfma -ffp-contract=off -I mplapack -I "$d/external/i/QD/include" \
+            tests/rtrsv_backward_check.cpp "$d/mplapack/sdpa_dd-Rtrsv.o" \
+            "$d/mplapack/sdpa_dd-Mlsame.o" "$d/mplapack/sdpa_dd-Mxerbla.o" \
+            -L "$d/external/i/QD/lib" -lqd -o /tmp/dd_backward_check
+          SDPA_SIMD=2 /tmp/dd_backward_check
+          SDPA_SIMD=0 /tmp/dd_backward_check
           fail=0
           for ref in control1:1d88a6f9f3ab7ea0 theta1:d4b80847e78947d7 truss5:94e6061aefb5163f; do
             p=${ref%%:*}; want=${ref#*:}
