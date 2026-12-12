@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+/* Distributed under the GNU General Public License version 3 or later; see LICENSE. */
+/* NEW FILE (GPLv3 or later), 2026-12-12: check backward substitution against the scalar reference. */
 // Compare both words of the DD triangular solve against the scalar operation order.
 #include <mpblas_dd.h>
 #include <cstdio>
