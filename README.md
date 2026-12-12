@@ -356,6 +356,13 @@ order is exactly that of sdpa-dd-omp; the parts threaded beyond it never split a
 
 ## Results
 
+**Experimental CPU backward substitution.** This validation branch also
+includes the [four-column DD backward solve](https://github.com/MattiaSabatini/sdpa-dd-omp-simd/commit/7bb7871).
+It runs on the CPU, preserves the scalar operation order within each column,
+and does not change the CUDA device kernel or GPU dispatch. The CUDA timing
+comparison below predates this addition; it is not evidence of a speedup
+from the new backward solve.
+
 **CPU kernel sync in the CUDA build.** The previous CUDA revision (`d482b85`)
 and the port used the same compiler, bundled QD/FMA library, CUDA device code
 and solver parameters. On WSL2 (Core i7-1065G7, GeForce MX350, CUDA 12.9),
