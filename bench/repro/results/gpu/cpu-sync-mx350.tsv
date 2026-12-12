@@ -1,0 +1,53 @@
+problem	threads	mode	series	pair	previous_seconds	updated_seconds
+npa	4	auto	initial	1	6.023883	4.022668
+npa	4	auto	initial	2	5.191163	4.118384
+npa	4	auto	initial	3	5.300668	3.691917
+npa	4	auto	initial	4	3.855658	3.609045
+npa	4	half	initial	1	3.795604	4.420375
+npa	4	half	initial	2	3.928749	3.800924
+npa	4	half	initial	3	3.916486	4.013297
+npa	4	half	initial	4	4.321135	3.844235
+npa	4	all	initial	1	4.920570	4.728773
+npa	4	all	initial	2	12.878862	8.352584
+npa	4	all	initial	3	5.725177	6.635467
+npa	4	all	initial	4	7.329398	5.346072
+npa	1	off	initial	1	8.079353	7.935608
+npa	1	off	initial	2	8.877616	7.910367
+npa	1	off	initial	3	7.238867	6.725934
+npa	1	off	initial	4	6.798835	6.209654
+bell	4	half	initial	1	0.570932	0.570086
+bell	4	half	initial	2	0.544273	0.533870
+bell	4	half	initial	3	0.564201	0.613443
+bell	4	half	initial	4	0.582575	0.513877
+bell	4	off	initial	1	0.429658	0.382546
+bell	4	off	initial	2	0.414466	0.361763
+bell	4	off	initial	3	0.410948	0.387554
+bell	4	off	initial	4	0.403197	0.411604
+theta4 (6 iterations)	4	auto	initial	1	7.423824	11.995201
+theta4 (6 iterations)	4	auto	initial	2	6.764914	8.826365
+theta4 (6 iterations)	4	auto	initial	3	7.492463	8.687413
+theta4 (6 iterations)	4	auto	initial	4	7.845803	7.864318
+theta4 (6 iterations)	4	auto	repeat	1	5.811272	6.032450
+theta4 (6 iterations)	4	auto	repeat	2	5.966325	5.777218
+theta4 (6 iterations)	4	auto	repeat	3	7.269910	5.787384
+theta4 (6 iterations)	4	auto	repeat	4	6.414658	7.667530
+theta4 (6 iterations)	4	auto	repeat	5	16.047221	8.570529
+theta4 (6 iterations)	4	auto	repeat	6	7.695577	6.881991
+theta4 (6 iterations)	4	auto	repeat	7	7.651227	8.257729
+theta4 (6 iterations)	4	auto	repeat	8	9.907783	10.747204
+npa	4	auto	repeat	1	6.214075	4.279143
+npa	4	auto	repeat	2	4.771709	4.007695
+npa	4	auto	repeat	3	4.231486	4.448453
+npa	4	auto	repeat	4	4.388919	4.430910
+npa	4	auto	repeat	5	4.291121	3.812472
+npa	4	auto	repeat	6	4.405003	4.127325
+npa	4	auto	repeat	7	4.114296	4.281794
+npa	4	auto	repeat	8	3.776609	3.448238
+npa	4	half	repeat	1	4.966960	4.195889
+npa	4	half	repeat	2	4.785543	4.618229
+npa	4	half	repeat	3	5.249520	6.377293
+npa	4	half	repeat	4	5.141396	4.882694
+npa	4	half	repeat	5	5.911385	6.487587
+npa	4	half	repeat	6	5.357624	5.139522
+npa	4	half	repeat	7	6.168791	9.064797
+npa	4	half	repeat	8	6.510070	9.198734

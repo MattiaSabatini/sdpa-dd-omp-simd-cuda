@@ -34,7 +34,7 @@ sdpa-dd-omp-simd for the quad-double and the arbitrary-precision (GMP) solvers.
 |---|---|---|
 | 1 | [nakatamaho/sdpa-dd](https://github.com/nakatamaho/sdpa-dd) `6eaad8d` | SDPA in double-double arithmetic (QD library, ~32 significant digits) |
 | 2 | [Canonical111/sdpa-dd-omp](https://github.com/Canonical111/sdpa-dd-omp) `ba78286` | Threads the dominant regions with results independent of the thread count; input, exit-status and robustness fixes. Its documentation is kept unchanged in [README.sdpa-dd-omp.md](README.sdpa-dd-omp.md), [INSTALL.md](INSTALL.md), [BENCHMARKS.md](BENCHMARKS.md) and [doc/technical.pdf](doc/technical.pdf). |
-| 3 | [MattiaSabatini/sdpa-dd-omp-simd](https://github.com/MattiaSabatini/sdpa-dd-omp-simd) `9d20962` (`v7.1.3-omp.4-simd.2` and its verification notes) | The SIMD kernels and the other CPU changes listed under [Changes](#changes) |
+| 3 | [MattiaSabatini/sdpa-dd-omp-simd](https://github.com/MattiaSabatini/sdpa-dd-omp-simd/tree/35e6655) | CPU solver changes through `35e6655`, including the updates listed under [Changes](#changes) |
 | 4 | **this repository** | Optional CUDA support (`--enable-cuda`) |
 
 ## How the GPU support works
@@ -337,18 +337,55 @@ result:
 - Dense F3 entries computed eight at a time with AVX-512.
 - Step-length eigenvalues computed on several threads, one (side, block) pair per thread.
 - Cholesky trailing update (`Rgemm`) computed by register tiles of 4 rows × 4 columns with AVX2.
+- The CPU kernels from [the DD update](https://github.com/MattiaSabatini/sdpa-dd-omp-simd/tree/35e6655)
+  group independent F3 entries by sparse length, vectorise contiguous lower-triangular
+  forward substitution, pack four-column coefficient panels in the order they are read,
+  and handle the last one to three rows inside the SIMD tile. These changes apply both
+  in CPU-only solves and to work retained by the CPU during a shared solve. They do
+  not change the CUDA arithmetic, the device-selection policy, or the build targets.
 - Optional CUDA support for the dense Cholesky factorisations (`--enable-cuda`; see
   [How the GPU support works](#how-the-gpu-support-works)), with a test of the GPU kernel
   against QD's scalar statement ([`tests/dd_gpu_check.cpp`](tests/dd_gpu_check.cpp)) and a CI
   job for the GPU build.
 
-The last item is this repository's own, new in `v7.1.3-omp.4-simd.2-cuda.1` (2026-12-08); the
-others are the changes of sdpa-dd-omp-simd `v7.1.3-omp.4-simd.2` (2026-12-06).
+CUDA support was introduced in `v7.1.3-omp.4-simd.2-cuda.1`; the later CPU
+kernel updates require no changes to install commands or runtime settings.
 
 All SIMD code is chosen at run time, so one binary runs on any x86-64 CPU. The accumulation
 order is exactly that of sdpa-dd-omp; the parts threaded beyond it never split a sum.
 
 ## Results
+
+**CPU kernel sync in the CUDA build.** The previous CUDA revision (`d482b85`)
+and the port used the same compiler, bundled QD/FMA library, CUDA device code
+and solver parameters. On WSL2 (Core i7-1065G7, GeForce MX350, CUDA 12.9),
+the 763- and 318-variable NPA solves reached `pdOPT` in 35 and 18 iterations.
+Both DD words of every entry of `X`, `y` and `Z` were compared byte for byte
+after every iteration. The old and new binaries agreed with the GPU disabled,
+with default dispatch, and with fixed GPU shares of 0.5 and 1 (minimum order
+lowered to 1). The forced settings were confirmed to run device work. A separate
+six-iteration `theta4` check also matched with **default** dispatch and actual
+GPU work. The GPU kernel passed 400 scalar comparisons; the CPU edge-tile
+test passed all 240 cases, including output padding.
+
+On the 763-variable NPA instance (below the default GPU threshold), the
+one-thread CPU run went from 7.66 to 7.32 s; at four threads the default
+run was faster in both series. This does **not** establish a GPU speed-up.
+With a fixed half share the updated solver won only six of twelve pairs.
+On the 318-variable NPA the half-share medians were 0.568 and 0.552 s.
+On the larger, default-dispatch `theta4` check the median was 17.4% slower
+in the first series and 2.5% faster in the repeat; the updated binary won
+only four of the twelve pairs overall. Treat the port as a validation branch rather than a proven
+performance improvement across GPUs.
+
+[Paired solver wall times](bench/repro/results/gpu/cpu-sync-mx350.tsv)
+exclude model construction, trace collection and warm-ups. Both binaries
+used GCC 9.4, FMA and the same CUDA toolkit; each ran separately, pinned to
+one hardware thread per core. The first series used four alternating pairs;
+the additional series for the 763-variable default and half-share modes and
+the six-iteration `theta4` check used eight balanced pairs each. In the data,
+`off` disables the GPU, `auto` keeps the defaults, and `half` / `all`
+request 50% / 100% of eligible update rows with `SDPA_GPU_MIN_N=1`.
 
 Full solves on the CPU at 4 threads, median of 3 interleaved runs, Intel Core i7-1065G7
 (AVX-512). The AVX2 rows are the same binary with `SDPA_SIMD=2`, which is what a CPU without
