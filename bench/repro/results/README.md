@@ -54,3 +54,46 @@ build of this repository:
 | `gpu/battery-gpu-all.tsv` | The same with `SDPA_GPU_MIN_N=1 SDPA_GPU_SHARE=1`: the GPU computes all of them; 13/13 |
 | `gpu/sweep.tsv` | Full solves (night of 2026-12-07) with the GPU off (`SDPA_GPU=0`) and forced on (`SDPA_GPU=1`, split by measured speed), one binary, 4 threads pinned to one core each, each round in the order off, on, on, off (3 rounds for theta3 and theta4, 2 for theta5, 1 for theta6): problem, Schur order m, round, gpu, wall seconds, Cholesky seconds, `Make bMat` seconds (SDPA's timers), mean percentage of the rows the GPU computed, GPU temperature at the start (°C), final-state digest. The digests are the same with the GPU off and on. theta3 stays below the work at which rows go to the GPU, so both of its modes run the same computation: their spread is this laptop's run-to-run noise |
 | `gpu/sweep-windows-cpu.tsv` | Total CPU use of the Windows host, about once a minute during the sweep (the sweep alone uses about half): local time, percent |
+
+### RTX 3080 paired benchmark
+
+The [raw timings](gpu/rtx3080-paired.tsv) were collected on 2026-12-15
+using revision `c7cf681`, Linux 7.0.0-48, GCC 12.5, CUDA 12.4.131,
+and NVIDIA driver 580.196.07. The machine was a Core i9-13900 with a
+10 GiB GeForce RTX 3080 (sm_86). Each process used eight OpenMP threads
+pinned to distinct P-cores (logical CPUs 0,2,4,6,8,10,12,14).
+
+Build the solver and the GPU regression test as follows, using a CUDA
+toolkit compatible with the host compiler. The benchmark build used
+`gcc-12` and `g++-12`.
+
+```bash
+autoreconf -fi
+CC=gcc-12 CXX=g++-12 CFLAGS="-g -O2 -mfma" CXXFLAGS="-g -O2 -mfma" \
+  ./configure --enable-openmp=yes --enable-fp-contract=off --enable-qd-fma=gnu \
+  --enable-cuda --with-cuda-gencode="-gencode arch=compute_86,code=sm_86"
+make -j6
+g++-12 -O2 -mfma -fopenmp -ffp-contract=off -I mplapack -I external/i/QD/include \
+  tests/dd_gpu_check.cpp mplapack/dd_gpu.o -L external/i/QD/lib -lqd \
+  $(sed -n 's/^CUDA_LIBS = //p' Makefile) -o dd_gpu_check
+python3 bench/repro/rtx3080_sdplib.py --src . --out rtx3080-run
+```
+
+The script requires a usable GPU and checks the GPU kernel against the
+scalar reference (400 cases, 0 differences on this machine). A separate
+six-iteration probe in each mode captures the actual offload; tracing
+is disabled for timings. Six rounds per problem each contain one run
+per mode in balanced order: CPU-only (`SDPA_GPU=0`), automatic (defaults),
+and forced GPU participation (`SDPA_GPU=1`, still using a dynamic split).
+Wall time includes starting the solver and reading the input. `theta4` and
+`theta5` use the repository parameters unmodified, with no added iteration
+cap; `theta6` changes only the iteration limit to six. In the TSV,
+`full_solve` means a run to solver termination, not a certificate of
+optimality: the uncapped runs ended with `pFEAS`.
+
+All modes matched on the reported objectives and feasibility errors,
+iteration count, phase, and final-state digest. On the automatic probes,
+GPU work was seen in the first two factorizations for all three problems;
+subsequent trace lines reported CPU-only because the GPU rate estimate
+was 0.97×, 0.97× and 0.98× the CPU rate, respectively. These estimates are
+from the diagnostic runs, not a separate timing of the device in isolation.

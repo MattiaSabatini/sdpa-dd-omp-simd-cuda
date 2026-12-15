@@ -158,6 +158,30 @@ than this laptop's run-to-run spread, and the single round of theta6 settled not
 ([raw rows](bench/repro/results/gpu/sweep.tsv)). theta3 (m = 1106) stays below the work at which
 rows go to the GPU. The GPU support has not yet been measured on a data-centre GPU.
 
+### Measured on a GeForce RTX 3080
+
+On an Intel Core i9-13900 with eight pinned performance cores and a GeForce
+RTX 3080 (10 GiB), forcing GPU participation (`SDPA_GPU=1`) saved **14–26%**
+on two uncapped SDPLIB runs and **27%** on a six-iteration run. The same
+binary was used in all modes; the savings are medians of six paired runs.
+
+| Problem | CPU only | GPU forced | Paired time saved | GPU auto vs CPU |
+|---|---:|---:|---:|---:|
+| theta4 (60 iterations, `pFEAS`) | 8.29 s | 7.10 s | 14.3% | 2.9% slower |
+| theta5 (50 iterations, `pFEAS`) | 24.06 s | 17.88 s | 25.6% | 1.4% slower |
+| theta6 (6 iterations, capped) | 7.12 s | 5.19 s | 27.2% | 1.9% slower |
+
+Objectives, feasibility errors, iteration counts and final-state digests
+matched in all modes. The uncapped runs ended with `pFEAS`, not a certified
+optimum. In diagnostic runs, automatic dispatch offloaded work initially,
+then disabled the GPU after estimating its update throughput at 0.97–0.98×
+the CPU's, just below the default cutoff of 1.0. That cutoff compares update
+rates, not the wall time of overlapping CPU and GPU work. Forced mode bypasses
+the cutoff but still balances work using the measured rates. The default has
+not been changed.
+
+[Raw timings and reproduction details](bench/repro/results/README.md#rtx-3080-paired-benchmark)
+
 ## Installation
 
 ### Requirements
