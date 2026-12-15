@@ -23,8 +23,10 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307 USA
 /* MODIFIED from upstream (GPLv2 2a notice), 2026-08-05: the dense Schur complement bMat is built in its LOWER TRIANGLE ONLY; the strict upper half was accumulated every iteration and never read. See git log. */
 /* MODIFIED from upstream (GPLv2 2a notice), 2026-11-30, sdpa-dd-omp-simd: calF3 skips the dd_real product for coefficients +1/-1 with an exact substitute (unitTimes). See the comment above calF3 and git log. */
 /* MODIFIED from upstream (GPLv2 2a notice), 2026-12-02, sdpa-dd-omp-simd: dense F3 entries computed several at a time with SIMD (sdpa_f3simd.inc), with the same results; SDPA_F3_CHECK=1 verifies them. See compute_bMat_dense_SDP and git log. */
+/* Modified 2026-12-11: group independent SIMD F3 entries by sparse length. */
 #include <sdpa_newton.h>
 #include <sdpa_parts.h>
+#include <algorithm>
 #include <vector>
 #ifdef _OPENMP
 #include <omp.h>
@@ -1648,6 +1650,23 @@ void Newton::compute_bMat_dense_SDP(InputData &inputData, Solutions &currentPt, 
 #endif
 
         double acc_pre = 0.0, acc_f1 = 0.0, acc_f2 = 0.0, acc_f3 = 0.0;
+#if DD_SIMD_HAVE_AVX2 && defined(_OPENMP)
+        // Group independent output entries by sparse length so that fewer
+        // SIMD lanes wait for a longer neighbour. Keep each entry's term order.
+        std::vector<int> byLength;
+        if (injective && nConstraint >= 64 && dd_simd::enabled()) {
+            std::vector<int> lengths(nConstraint);
+            for (int k = 0; k < nConstraint; ++k) {
+                const int i = inputData.SDP_constraint[l][k];
+                lengths[k] = inputData.A[i].SDP_sp_block[inputData.SDP_blockIndex[l][k]].NonZeroCount;
+            }
+            if (*std::min_element(lengths.begin(), lengths.end()) != *std::max_element(lengths.begin(), lengths.end())) {
+                byLength.resize(nConstraint);
+                for (int k = 0; k < nConstraint; ++k) byLength[k] = k;
+                std::stable_sort(byLength.begin(), byLength.end(), [&](int a, int b) { return lengths[a] < lengths[b]; });
+            }
+        }
+#endif
 
         // The body is a lambda so that the SERIAL path can run without entering any
         // OpenMP construct at all. This matters: "#pragma omp parallel if(false)" still
@@ -1727,7 +1746,11 @@ void Newton::compute_bMat_dense_SDP(InputData &inputData, Solutions &currentPt, 
                     f3n = 0;
                 };
 #endif
-                for (int k2 = 0; k2 < nConstraint; k2++) {
+                for (int slot = 0; slot < nConstraint; ++slot) {
+                    int k2 = slot;
+#if DD_SIMD_HAVE_AVX2 && defined(_OPENMP)
+                    if (f3x4 && !byLength.empty()) k2 = byLength[slot];
+#endif
                     int j = inputData.SDP_constraint[l][k2];
                     int jb = inputData.SDP_blockIndex[l][k2];
                     int jnz = inputData.A[j].SDP_sp_block[jb].NonZeroEffect;

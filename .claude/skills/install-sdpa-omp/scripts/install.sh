@@ -310,7 +310,7 @@ fi
 
 rm -rf "$LOG"
 if [ "$CUDA" = yes ]; then
-    note "GPU build: the solver measures the GPU and uses it only if it is at least as fast as the CPU; SDPA_GPU_TRACE=1 shows what it decides."
+    note "GPU build: CUDA is enabled by default for eligible work. Use SDPA_GPU=0 for CPU only, or SDPA_GPU_TRACE=1 to see offload."
 fi
 if [ "$OPENMP" = yes ]; then
     note "DONE. Run with OMP_NUM_THREADS=<one socket's physical cores>; pin with taskset/OMP_PLACES=cores on Linux."

@@ -77,7 +77,7 @@ To install a sibling solver, clone it first (they are separate repositories):
 | qd timings look worse with more threads *in old builds* | upstream's clock reported process CPU time | this fork fixes it; distrust any historical sdpa-qd self-reported timing |
 | `--cuda`: `nvcc not found` | no CUDA toolkit on `PATH` | install one (the script prints a conda command) and set `CUDA_HOME` |
 | `--cuda`: `libcudart_static.a not found` | toolkit without the static runtime | with conda, install `cuda-cudart-dev` (it brings `cuda-cudart-static`) |
-| `--cuda`: GPU build never uses the GPU | the GPU measured slower than the CPU, or the matrices are below order 1024 | expected on most consumer GPUs; `SDPA_GPU_TRACE=1` shows the decision, `SDPA_GPU=1` forces the GPU |
+| `--cuda`: GPU build never uses the GPU | CUDA is unavailable, the input has insufficient eligible work, or `SDPA_GPU=0` is set | check `nvidia-smi` and use `SDPA_GPU_TRACE=1` to see actual offload |
 
 ## Facts worth knowing while assisting
 
