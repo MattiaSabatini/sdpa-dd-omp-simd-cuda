@@ -57,11 +57,48 @@ build of this repository:
 
 ### RTX 3080 paired benchmark
 
-The [raw timings](gpu/rtx3080-paired.tsv) were collected on 2026-12-15
-using revision `c7cf681`, Linux 7.0.0-48, GCC 12.5, CUDA 12.4.131,
+The [paired timings for `ee28923`](gpu/rtx3080-scaling.tsv) compare the
+same CUDA binary with `SDPA_GPU=0` (CPU only) and with the variable unset
+(hybrid). The [main table](../../../README.md#measured-on-a-geforce-rtx-3080)
+shows runs to solver termination and two short retests. The table below
+shows the **initial six-iteration sweep** on the same machine. Each cell is
+the median of six paired savings, computed as
+`100 × (1 − hybrid_wall_s / cpu_wall_s)`. Negative values favour the CPU.
+
+| OpenMP threads | theta4 | theta5 | theta6 |
+|---:|---:|---:|---:|
+| 1 | 36.1% | 43.4% | 47.8% |
+| 2 | 35.7% | 47.5% | 55.6% |
+| 4 | 22.6% | 37.1% | 44.6% |
+| 8 | −4.5% | 16.4% | 26.2% |
+| 16 | 8.3% | 28.0% | 35.8% |
+| 24 | −6.0% | 19.1% | 26.3% |
+
+The two negative results persisted in 12 new pairs per thread count:
+−5.5% at 8 threads and −7.2% at 24. Across both series, the CPU won
+all 36 short theta4 pairs at those two thread counts. With the original
+`param.sdpa` instead of the six-iteration cap, theta4 stopped after 60
+iterations and the hybrid mode won all 12 pairs across the same two counts.
+Savings compare modes **at the same thread count**. For example, on the
+short theta6 run, two threads saved 55.6% but took 10.88 s in hybrid mode;
+eight saved 26.2% and took only 5.21 s.
+
+The TSV contains one row per pair. `initial` covers the sweep and the
+eight-thread runs to termination. `repeat` covers the short theta4 retests
+and the additional 24-thread run to termination. `first` gives the relative
+order of the two modes; each ran first in half the pairs. The eight-thread
+initial rounds also included other configurations, omitted from this
+same-binary comparison. Each timing includes process startup and I/O.
+Cholesky columns are the solver's `Cholesky bMat` timer. GPU tracing and
+byte comparisons ran separately and were excluded from the timings.
+
+### Reproducing the RTX 3080 measurements
+
+Both series ran on 2026-12-15 with Linux 7.0.0-48, GCC 12.5, CUDA 12.4.131
 and NVIDIA driver 580.196.07. The machine was a Core i9-13900 with a
-10 GiB GeForce RTX 3080 (sm_86). Each process used eight OpenMP threads
-pinned to distinct P-cores (logical CPUs 0,2,4,6,8,10,12,14).
+10 GiB GeForce RTX 3080 (sm_86). Threads were pinned to distinct cores,
+taking the first N logical CPU IDs from `0,2,4,6,8,10,12,14,16-31`
+(eight performance cores followed by sixteen efficiency cores).
 
 Build the solver and the GPU regression test as follows, using a CUDA
 toolkit compatible with the host compiler. The benchmark build used
@@ -83,8 +120,40 @@ The script requires a usable GPU and checks the GPU kernel against the
 scalar reference (400 cases, 0 differences on this machine). A separate
 six-iteration probe in each mode captures the actual offload; tracing is
 disabled for timings. The current script compares CPU-only (`SDPA_GPU=0`)
-with the default hybrid mode and alternates their order. The historical
-TSV has six balanced rounds per problem with three modes: CPU-only,
+with the default hybrid mode and alternates their order.
+
+The script above uses the original benchmark limits: it caps only theta6.
+To reproduce an individual case from the new table, use the same build
+and run the following from the repository root in a fresh shell. Select
+`full` or `capped`, set the thread count and adjust the CPU IDs for your
+machine. Run the two commands in reverse order on alternate pairs.
+
+```bash
+problem=theta4
+scope=capped
+export OMP_NUM_THREADS=8 OMP_PROC_BIND=close OMP_PLACES=cores OMP_DYNAMIC=false
+export LC_ALL=C SDPA_STATE_DIGEST=1
+unset SDPA_GPU SDPA_GPU_SHARE SDPA_GPU_MIN_N SDPA_GPU_TRACE
+cores=0,2,4,6,8,10,12,14
+run_dir=$(mktemp -d)
+xz -dc "SDPLIB/data/$problem.dat-s.xz" > "$run_dir/input.dat-s"
+params=param.sdpa
+if [ "$scope" = capped ]; then
+  params="$run_dir/six.sdpa"
+  sed '1s/^[0-9][0-9]*/6/' param.sdpa > "$params"
+fi
+/usr/bin/time -p env SDPA_GPU=0 taskset -c "$cores" ./sdpa_dd \
+  -ds "$run_dir/input.dat-s" -p "$params" -o "$run_dir/cpu.out"
+/usr/bin/time -p taskset -c "$cores" ./sdpa_dd \
+  -ds "$run_dir/input.dat-s" -p "$params" -o "$run_dir/hybrid.out"
+grep 'stateDigest' "$run_dir/cpu.out" "$run_dir/hybrid.out"
+```
+
+### Earlier RTX 3080 measurements
+
+The [earlier timings](gpu/rtx3080-paired.tsv) used revision `c7cf681`
+with eight pinned performance cores on the same system.
+The TSV has six balanced rounds per problem with three modes: CPU-only,
 the now-removed automatic cutoff, and explicit GPU participation
 (`SDPA_GPU=1`, equivalent to the current hybrid mode).
 Wall time includes starting the solver and reading the input. `theta4` and

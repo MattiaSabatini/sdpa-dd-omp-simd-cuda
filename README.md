@@ -168,26 +168,36 @@ rows go to the GPU. The GPU support has not yet been measured on a data-centre G
 
 ### Measured on a GeForce RTX 3080
 
-On an Intel Core i9-13900 with eight pinned performance cores and a GeForce
-RTX 3080 (10 GiB), enabling GPU participation (now the default) saved **14–26%**
-on two uncapped SDPLIB runs and **27%** on a six-iteration run. The same
-binary was used in all modes; the savings are medians of six paired runs.
+On an Intel Core i9-13900 and a GeForce RTX 3080 (10 GiB), the default hybrid
+mode saved **14.7–30.3%** on three SDPLIB problems run to solver termination
+with eight threads. **Short runs can favour the CPU.** On theta4, the hybrid
+mode lost every six-iteration comparison at 8 and 24 threads, but won every
+comparison at 60 iterations.
 
-| Problem | CPU only | CPU + GPU | Paired time saved |
-|---|---:|---:|---:|
-| theta4 (60 iterations, `pFEAS`) | 8.29 s | 7.10 s | 14.3% |
-| theta5 (50 iterations, `pFEAS`) | 24.06 s | 17.88 s | 25.6% |
-| theta6 (6 iterations, capped) | 7.12 s | 5.19 s | 27.2% |
+| Problem | Threads | Iterations | CPU only | CPU + GPU | Paired time saved | Hybrid wins |
+|---|---:|---:|---:|---:|---:|---:|
+| theta4 | 8 | 60 | 8.435 s | 7.203 s | 14.7% | 6/6 |
+| theta5 | 8 | 50 | 23.868 s | 18.024 s | 24.4% | 6/6 |
+| theta6 | 8 | 55 | 72.009 s | 50.291 s | 30.3% | 6/6 |
+| theta4 | 24 | 60 | 9.956 s | 8.909 s | 10.7% | 6/6 |
+| theta4 | 8 | 6 (capped) | 0.817 s | 0.867 s | −5.5% | 0/12 |
+| theta4 | 24 | 6 (capped) | 0.904 s | 0.963 s | −7.2% | 0/12 |
 
-Objectives, feasibility errors, iteration counts and final-state digests
-matched in all modes. The uncapped runs ended with `pFEAS`, not a certified
-optimum. These timings were recorded before removing the old automatic
-cutoff, with `SDPA_GPU=1`. The historical automatic mode abandoned the GPU
-after estimating its update throughput at 0.97–0.98× the CPU's, despite the
-benefit of running both together. The current default keeps the same
-CPU/GPU split as the former explicit GPU mode, without the cutoff.
+Both modes used the same CUDA binary (`ee28923`): `SDPA_GPU=0` versus the
+default. Times are median wall times per process. Savings are the median
+of the percentage saved in each pair, not the percentage difference between
+the two medians. The capped rows are independent repeats of the initial
+six-pair tests. Compare both modes on a representative run, not just its
+first few iterations.
 
-[Raw timings and reproduction details](bench/repro/results/README.md#rtx-3080-paired-benchmark)
+All three problems stopped at `pFEAS`, not a certified optimum. For each
+problem and iteration limit, objectives, feasibility errors, iteration
+counts and final-state digests matched. In separate checks, both words of
+every double-double entry in `X`, `y` and `Z` matched byte for byte after
+each completed iteration.
+
+[Thread scaling and reproduction details](bench/repro/results/README.md#rtx-3080-paired-benchmark)
+· [Individual paired timings](bench/repro/results/gpu/rtx3080-scaling.tsv)
 
 ## Installation
 
