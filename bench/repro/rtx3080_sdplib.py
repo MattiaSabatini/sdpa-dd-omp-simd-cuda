@@ -7,7 +7,6 @@ import hashlib
 import lzma
 import os
 from pathlib import Path
-import random
 import re
 import shutil
 import statistics
@@ -56,8 +55,7 @@ def main():
         + subprocess.check_output(["uname", "-sr"], text=True)
         + subprocess.check_output(["nvcc", "--version"], text=True))
     keys = ("phase.value", "Iteration", "stateDigest", "objValPrimal", "objValDual", "p.feas.error", "d.feas.error")
-    modes = {"cpu": {"SDPA_GPU": "0"}, "auto": {}, "forced": {"SDPA_GPU": "1"}}
-    rng = random.Random(3080)
+    modes = {"cpu": {"SDPA_GPU": "0"}, "gpu": {}}
 
     def run(problem, data, params, phase, mode, trace=False):
         prefix = out / f"{problem}-{phase}-{mode}"
@@ -74,8 +72,10 @@ def main():
             raise RuntimeError(f"{prefix.name} exited {call.returncode}")
         state = tuple(field(result.read_text(), k) for k in keys)
         rows = [float(x) for x in re.findall(r"rows_on_gpu=([\d.]+)%", log.read_text())]
-        if trace and mode == "forced" and not any(rows):
-            raise RuntimeError("Forced GPU did not offload any rows")
+        if trace and mode == "gpu" and not any(rows):
+            raise RuntimeError("The default CUDA mode did not offload any rows")
+        if trace and mode == "cpu" and any(rows):
+            raise RuntimeError("The CPU-only mode unexpectedly offloaded rows")
         return wall, state, rows
 
     with (out / "paired.tsv").open("w", buffering=1) as raw, (out / "summary.tsv").open("w", buffering=1) as sm:
@@ -102,9 +102,7 @@ def main():
             ref = None
             totals = {mode: [] for mode in modes}
             for idx in range(args.pairs):
-                if idx % 3 == 0:
-                    order = list(modes)
-                    rng.shuffle(order)
+                order = ("cpu", "gpu") if idx % 2 == 0 else ("gpu", "cpu")
                 for position, mode in enumerate(order):
                     wall, state, _ = run(problem, data, params, f"pair{idx+1:02d}", mode)
                     if ref is None:
@@ -113,12 +111,10 @@ def main():
                         raise RuntimeError(f"Numerical mismatch in {problem}/{mode}: {state} vs {ref}")
                     totals[mode].append(wall)
                     writer.writerow([problem, scope, idx+1, position, mode, wall, *state])
-                order = order[1:] + order[:1]
-            for mode in ("auto", "forced"):
-                savings = [100 * (1 - new / old) for old, new in zip(totals["cpu"], totals[mode])]
-                summary.writerow([problem, scope, mode, args.pairs, statistics.median(totals["cpu"]),
-                                  statistics.median(totals[mode]), statistics.median(savings),
-                                  sum(v > 0 for v in savings), max(probes[mode][2], default=0), *ref[:3]])
+            savings = [100 * (1 - new / old) for old, new in zip(totals["cpu"], totals["gpu"])]
+            summary.writerow([problem, scope, "gpu", args.pairs, statistics.median(totals["cpu"]),
+                              statistics.median(totals["gpu"]), statistics.median(savings),
+                              sum(v > 0 for v in savings), max(probes["gpu"][2], default=0), *ref[:3]])
     print("COMPLETE", flush=True)
 
 

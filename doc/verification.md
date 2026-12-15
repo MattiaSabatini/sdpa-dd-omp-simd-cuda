@@ -177,8 +177,10 @@ use WSL2) and returns the same results everywhere. The speed-ups that apply depe
 ran all three paths (scalar, AVX2 via `SDPA_SIMD=2`, AVX-512). CI runs the F3 check and the
 reference final states on every push; on the runners seen so far (AMD EPYC 9V74, Zen 4) that
 exercises the AVX-512, AVX2 and scalar paths. A CPU without AVX-512, a CPU without AVX2, macOS and aarch64 have
-**not** run these changes. The GPU build has run on one GPU only, the laptop's GeForce MX350
-(compute capability 6.1). The argument above does not depend on the vendor, but if you publish
+**not** run these changes. The GPU build has run on a laptop GeForce MX350
+(compute capability 6.1) and a desktop GeForce RTX 3080 (compute capability 8.6;
+see the [benchmarks](../bench/repro/results/README.md#rtx-3080-paired-benchmark)).
+The argument above does not depend on the vendor, but if you publish
 results computed on another platform, run [the verification](#verify-a-build-yourself) there
 first.
 

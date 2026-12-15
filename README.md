@@ -3,9 +3,9 @@
 [sdpa-dd-omp-simd](https://github.com/MattiaSabatini/sdpa-dd-omp-simd) with optional support for
 NVIDIA GPUs. In a build configured with `--enable-cuda`, a CUDA GPU can share with the CPU the
 largest dense Cholesky factorisations of each iteration, above all that of the Schur complement
-matrix. The solver measures the GPU on the first large factorisation steps and keeps using it
-only if it is at least as fast as the CPU on that work; otherwise the run continues on the CPU
-alone. Either way the results are the same as without a GPU: every final iterate is identical.
+matrix. **CUDA builds use the GPU by default** for eligible work. Set `SDPA_GPU=0` for CPU-only
+execution. Which is faster depends on the CPU, GPU and problem size. The measured rates balance
+the work between the CPU and GPU; they no longer disable GPU participation.
 Built without `--enable-cuda`, or run on a machine without an NVIDIA GPU, it is
 sdpa-dd-omp-simd. See [How the GPU support works](#how-the-gpu-support-works).
 
@@ -82,7 +82,21 @@ factorisation runs on the CPU.
 
 ### When the GPU is used
 
-The decision is made automatically, at these points:
+There are two modes in a CUDA build:
+
+```bash
+# Default: CPU + GPU on eligible work
+/usr/bin/time -p ./sdpa_dd -ds problem.dat-s -p param.sdpa -o gpu.out
+# CPU only, with the same binary and input
+/usr/bin/time -p env SDPA_GPU=0 ./sdpa_dd -ds problem.dat-s -p param.sdpa -o cpu.out
+```
+
+Use the same thread count for both modes and compare the elapsed time over
+several runs, alternating their order. A faster GPU, larger dense blocks or
+more work per transfer can favour the hybrid mode; a fast CPU, small problems
+or a shared laptop power budget can favour CPU-only execution.
+
+The hybrid mode works as follows:
 
 1. **Build.** Only a build configured with `--enable-cuda` contains the GPU code.
 2. **Start of the run.** The GPU is used only if the CUDA runtime finds a device and `SDPA_GPU`
@@ -99,10 +113,7 @@ The decision is made automatically, at these points:
    directly, and the CPU's speed already includes whatever the GPU costs it: on a laptop the two
    share one power and cooling budget. The ratio ρ = GPU speed / CPU speed is a running average,
    weighted by the work of each step, in which older steps fade out.
-6. **Deciding.** If ρ is below 1 (`SDPA_GPU_MIN_RATIO`), the GPU is not used again for the rest
-   of the run: a slower GPU could save little, and on a laptop it would slow the CPU down.
-   `SDPA_GPU_TRACE=1` prints the measured ratio when this happens.
-7. **Splitting.** Otherwise each step gives the GPU the number of rows that makes both sides
+6. **Splitting.** Each step gives the GPU the number of rows that makes both sides
    finish together, counting the diagonal block, which only the CPU computes:
    g = (t_diag · v_cpu / W + R) · ρ / (1 + ρ), where t_diag is the time of the last diagonal
    block, v_cpu the CPU's speed in multiply-adds per second and W = 64·k the work per row. Fewer
@@ -110,13 +121,11 @@ The decision is made automatically, at these points:
    measurement up to date; if fewer than 32 rows would stay on the CPU, the GPU takes them all.
    The measurement goes on for the whole run, so the split follows the GPU and the CPU as they
    heat up or slow down.
-8. **Errors.** After a CUDA error the rows of that step are computed again on the CPU, from the
+7. **Errors.** After a CUDA error the rows of that step are computed again on the CPU, from the
    host copy, which the GPU's rows have not yet overwritten, and the GPU is not used again.
 
-Environment variables override the decision: `SDPA_GPU=1` skips point 6 and uses the GPU
-even when it measures slower (the rows are still split by measured speed); `SDPA_GPU_SHARE=f`
-replaces points 4 to 7 with a fixed fraction `f` of the rows on every step; `SDPA_GPU=0` turns
-the GPU off.
+For tuning, `SDPA_GPU_SHARE=f` overrides the measured split with a fixed
+fraction of eligible rows. It does not override `SDPA_GPU=0`.
 
 ### Why the results do not change
 
@@ -142,15 +151,14 @@ checked: [Reproducibility](#reproducibility).
 A double-double multiply-add is made of about twenty binary64 (FP64) operations, so what counts
 is the GPU's FP64 speed. Data-centre GPUs such as the NVIDIA V100, A100 and H100 run FP64 at half
 their single-precision rate; consumer and laptop GPUs at 1/32 or 1/64 of it, which on many of
-them is less than a multi-core CPU with AVX2 or AVX-512 delivers in this code. Because of the
-measurement, a slow GPU costs almost nothing: it computes half of the rows of a few steps and is
-then left alone.
+them is less than a multi-core CPU with AVX2 or AVX-512 delivers in this code. The hybrid update
+can still benefit from overlapping CPU and GPU work, but CPU-only can be faster on some machines.
 
 ### Measured on a laptop GPU
 
 On the test laptop (Intel Core i7-1065G7 with 4 cores, GeForce MX350, compute capability 6.1) the
-GPU measured about 0.5–0.9 times the speed of the four CPU cores, so by default it stays unused
-there. Forced on with `SDPA_GPU=1`, from theta4 (m = 1949) to theta6 (m = 4375) it computed
+GPU measured about 0.5–0.9 times the speed of the four CPU cores. In the hybrid mode
+(`SDPA_GPU=1` at the time), from theta4 (m = 1949) to theta6 (m = 4375) it computed
 30–52% of the rows. On theta4 and theta5 it cut the Cholesky time by 11–13%, but the phases that
 run on the CPU alone slowed down, because CPU and GPU share the laptop's power and cooling, and
 full solves were 7–8% faster (medians of runs started at the same temperature). That is less
@@ -161,24 +169,23 @@ rows go to the GPU. The GPU support has not yet been measured on a data-centre G
 ### Measured on a GeForce RTX 3080
 
 On an Intel Core i9-13900 with eight pinned performance cores and a GeForce
-RTX 3080 (10 GiB), forcing GPU participation (`SDPA_GPU=1`) saved **14–26%**
+RTX 3080 (10 GiB), enabling GPU participation (now the default) saved **14–26%**
 on two uncapped SDPLIB runs and **27%** on a six-iteration run. The same
 binary was used in all modes; the savings are medians of six paired runs.
 
-| Problem | CPU only | GPU forced | Paired time saved | GPU auto vs CPU |
-|---|---:|---:|---:|---:|
-| theta4 (60 iterations, `pFEAS`) | 8.29 s | 7.10 s | 14.3% | 2.9% slower |
-| theta5 (50 iterations, `pFEAS`) | 24.06 s | 17.88 s | 25.6% | 1.4% slower |
-| theta6 (6 iterations, capped) | 7.12 s | 5.19 s | 27.2% | 1.9% slower |
+| Problem | CPU only | CPU + GPU | Paired time saved |
+|---|---:|---:|---:|
+| theta4 (60 iterations, `pFEAS`) | 8.29 s | 7.10 s | 14.3% |
+| theta5 (50 iterations, `pFEAS`) | 24.06 s | 17.88 s | 25.6% |
+| theta6 (6 iterations, capped) | 7.12 s | 5.19 s | 27.2% |
 
 Objectives, feasibility errors, iteration counts and final-state digests
 matched in all modes. The uncapped runs ended with `pFEAS`, not a certified
-optimum. In diagnostic runs, automatic dispatch offloaded work initially,
-then disabled the GPU after estimating its update throughput at 0.97–0.98×
-the CPU's, just below the default cutoff of 1.0. That cutoff compares update
-rates, not the wall time of overlapping CPU and GPU work. Forced mode bypasses
-the cutoff but still balances work using the measured rates. The default has
-not been changed.
+optimum. These timings were recorded before removing the old automatic
+cutoff, with `SDPA_GPU=1`. The historical automatic mode abandoned the GPU
+after estimating its update throughput at 0.97–0.98× the CPU's, despite the
+benefit of running both together. The current default keeps the same
+CPU/GPU split as the former explicit GPU mode, without the cutoff.
 
 [Raw timings and reproduction details](bench/repro/results/README.md#rtx-3080-paired-benchmark)
 
@@ -293,9 +300,8 @@ g++ -O2 -fopenmp -ffp-contract=off -I mplapack -I external/i/QD/include \
 ./dd_gpu_check --require-gpu                        # ends with "400 cases, 0 different"
 ```
 
-To see what the solver decides on your GPU, run a problem with `SDPA_GPU_TRACE=1`: it prints one
-line per factorisation that the GPU shares, with the share of rows the GPU computed, or the
-measured speed ratio when it leaves the GPU alone.
+To verify GPU participation, run a problem with `SDPA_GPU_TRACE=1`: it
+prints the share of rows computed by the GPU in each hybrid factorisation.
 
 ### Check the installation
 
@@ -338,9 +344,8 @@ physical cores; more threads were slower in our tests. Optional environment vari
 | `SDPA_STATE_DIGEST=1` | Print a 64-bit hash of every bit of the final iterate, to compare runs and builds |
 | `SDPA_F3_CHECK=1` | Recompute every SIMD-computed F3 entry with the scalar code and abort on any difference (slow; for testing) |
 | `SDPA_GPU=0` | GPU build: never use the GPU |
-| `SDPA_GPU=1` | Use the GPU even when it measures slower than the CPU; the rows are still split by measured speed |
+| `SDPA_GPU=1` or unset | Use CPU and GPU for eligible work in a CUDA build |
 | `SDPA_GPU_SHARE=f` | Give the GPU a fixed fraction `f` (0 to 1) of the rows of every step instead of the measured split |
-| `SDPA_GPU_MIN_RATIO=r` | Use the GPU only if it measures at least `r` times the CPU speed (default 1) |
 | `SDPA_GPU_MIN_N=n` | Smallest matrix order whose Cholesky factorisation may use the GPU (default 1024) |
 | `SDPA_GPU_DEVICE=i` | CUDA device to use (default 0) |
 | `SDPA_GPU_TRACE=1` | One line per GPU-shared factorisation on stderr (`2`: one line per block step) |
@@ -393,18 +398,18 @@ and solver parameters. On WSL2 (Core i7-1065G7, GeForce MX350, CUDA 12.9),
 the 763- and 318-variable NPA solves reached `pdOPT` in 35 and 18 iterations.
 Both DD words of every entry of `X`, `y` and `Z` were compared byte for byte
 after every iteration. The old and new binaries agreed with the GPU disabled,
-with default dispatch, and with fixed GPU shares of 0.5 and 1 (minimum order
+with the old automatic dispatch, and with fixed GPU shares of 0.5 and 1 (minimum order
 lowered to 1). The forced settings were confirmed to run device work. A separate
-six-iteration `theta4` check also matched with **default** dispatch and actual
+six-iteration `theta4` check also matched with the old automatic dispatch and actual
 GPU work. The GPU kernel passed 400 scalar comparisons; the CPU edge-tile
 test passed all 240 cases, including output padding.
 
 On the 763-variable NPA instance (below the default GPU threshold), the
-one-thread CPU run went from 7.66 to 7.32 s; at four threads the default
+one-thread CPU run went from 7.66 to 7.32 s; at four threads the automatic
 run was faster in both series. This does **not** establish a GPU speed-up.
 With a fixed half share the updated solver won only six of twelve pairs.
 On the 318-variable NPA the half-share medians were 0.568 and 0.552 s.
-On the larger, default-dispatch `theta4` check the median was 17.4% slower
+On the larger `theta4` check with the old automatic dispatch, the median was 17.4% slower
 in the first series and 2.5% faster in the repeat; the updated binary won
 only four of the twelve pairs overall. Treat the port as a validation branch rather than a proven
 performance improvement across GPUs.
@@ -415,7 +420,7 @@ used GCC 9.4, FMA and the same CUDA toolkit; each ran separately, pinned to
 one hardware thread per core. The first series used four alternating pairs;
 the additional series for the 763-variable default and half-share modes and
 the six-iteration `theta4` check used eight balanced pairs each. In the data,
-`off` disables the GPU, `auto` keeps the defaults, and `half` / `all`
+`off` disables the GPU, `auto` denotes the historical automatic mode, and `half` / `all`
 request 50% / 100% of eligible update rows with `SDPA_GPU_MIN_N=1`.
 
 Full solves on the CPU at 4 threads, median of 3 interleaved runs, Intel Core i7-1065G7

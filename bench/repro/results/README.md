@@ -81,10 +81,12 @@ python3 bench/repro/rtx3080_sdplib.py --src . --out rtx3080-run
 
 The script requires a usable GPU and checks the GPU kernel against the
 scalar reference (400 cases, 0 differences on this machine). A separate
-six-iteration probe in each mode captures the actual offload; tracing
-is disabled for timings. Six rounds per problem each contain one run
-per mode in balanced order: CPU-only (`SDPA_GPU=0`), automatic (defaults),
-and forced GPU participation (`SDPA_GPU=1`, still using a dynamic split).
+six-iteration probe in each mode captures the actual offload; tracing is
+disabled for timings. The current script compares CPU-only (`SDPA_GPU=0`)
+with the default hybrid mode and alternates their order. The historical
+TSV has six balanced rounds per problem with three modes: CPU-only,
+the now-removed automatic cutoff, and explicit GPU participation
+(`SDPA_GPU=1`, equivalent to the current hybrid mode).
 Wall time includes starting the solver and reading the input. `theta4` and
 `theta5` use the repository parameters unmodified, with no added iteration
 cap; `theta6` changes only the iteration limit to six. In the TSV,

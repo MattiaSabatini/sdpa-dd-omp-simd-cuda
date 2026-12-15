@@ -31,12 +31,10 @@ GNU General Public License for more details.
 
    Environment variables:
      SDPA_GPU=0           do not use the GPU
-     SDPA_GPU=1           use the GPU even when it measures slower than the CPU
+     SDPA_GPU=1           enable GPU participation (default in CUDA builds)
      SDPA_GPU_MIN_N=n     smallest matrix for which the GPU is tried (default 1024)
      SDPA_GPU_SHARE=f     fixed fraction of the rows for the GPU, 0 <= f <= 1 (default:
                           chosen from the measured speeds)
-     SDPA_GPU_MIN_RATIO=r without SDPA_GPU_SHARE, the GPU is used only if it measures at
-                          least r times the speed of the CPU (default 1)
      SDPA_GPU_TRACE=1     one line per factorization on stderr (2: one line per step) */
 #include <mpblas_dd.h>
 #include <mplapack_dd.h>
@@ -75,14 +73,6 @@ double envDouble(const char *name, double fallback) {
     return e != nullptr ? std::atof(e) : fallback;
 }
 
-// SDPA_GPU=1 uses the GPU even when it is slower than the CPU.
-double minimumRatio() {
-    const char *e = std::getenv("SDPA_GPU");
-    if (e != nullptr && e[0] == '1')
-        return 0.0;
-    return envDouble("SDPA_GPU_MIN_RATIO", 1.0);
-}
-
 void learn(long g, long m, long jb, long k, double gpuSeconds, double cpuSeconds) {
     const double W = (double)jb * k;
     const bool cpuMeasured = m > 0 && cpuSeconds > 1e-4 && m * W >= 1e6;
@@ -105,7 +95,6 @@ long gpuRows(long R, long jb, long k) {
     static const double share = envDouble("SDPA_GPU_SHARE", -1.0);
     if (share >= 0)
         return std::min(R, (long)std::llround(std::min(share, 1.0) * R));
-    static const double minRatio = minimumRatio();
     if ((double)R * jb * k < 1e6)
         return 0;
     if (measuredSteps < 3 || cpuRate <= 0) {
@@ -113,10 +102,7 @@ long gpuRows(long R, long jb, long k) {
         // fixed costs and transfers do not dominate the GPU time.
         return (double)(R / 2) * jb * k >= 1e7 ? R / 2 : 0;
     }
-    // A GPU slower than the CPU is not used: the gain would be small at best, and on a
-    // laptop the GPU also takes power and cooling away from the CPU.
-    if (ratio < minRatio)
-        return 0;
+    // The rate controls the split, not whether the user opted into CUDA.
     // CPU: diagTime + (R - g) * W / cpuRate;  GPU: g * W / (ratio * cpuRate).  Equal when:
     const double W = (double)jb * k;
     double g = (diagTime * cpuRate / W + R) * ratio / (1.0 + ratio);
@@ -141,12 +127,6 @@ bool Rpotrf_lower_gpu(mplapackint n, dd_real *a, mplapackint lda, mplapackint nb
     const double share = envDouble("SDPA_GPU_SHARE", -1.0);
     if (n < minN || share == 0.0)
         return false;
-    // Once measured slower than the CPU, the GPU is left alone for the rest of the run.
-    if (share < 0 && measuredSteps >= 3 && ratio < minimumRatio()) {
-        if (trace)
-            std::fprintf(stderr, "SDPA_GPU cholesky n=%ld cpu only: the GPU measured %.2f times the CPU speed\n", (long)n, ratio);
-        return false;
-    }
     if (!dd_gpu::available() || !dd_gpu::reserve(n, nb))
         return false;
     double *const A = reinterpret_cast<double *>(a);

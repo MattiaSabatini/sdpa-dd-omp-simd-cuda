@@ -424,7 +424,7 @@ jobs:
           for ref in control1:1d88a6f9f3ab7ea0 theta1:d4b80847e78947d7 truss5:94e6061aefb5163f; do
             p=${ref%%:*}; want=${ref#*:}
             xz -dkf "SDPLIB/data/$p.dat-s.xz"
-            for gpu in "SDPA_GPU_MIN_N=1024" "SDPA_GPU=1 SDPA_GPU_MIN_N=1"; do
+            for gpu in "SDPA_GPU_MIN_N=1" "SDPA_GPU=0 SDPA_GPU_MIN_N=1" "SDPA_GPU=1 SDPA_GPU_MIN_N=1"; do
               env $gpu SDPA_STATE_DIGEST=1 OMP_NUM_THREADS=2 ./sdpa_dd -ds "SDPLIB/data/$p.dat-s" -o ref.out -p param.sdpa >/dev/null 2>&1 || true
               got=$(sed -n 's/^stateDigest  = \([0-9a-f]*\).*/\1/p' ref.out)
               echo "$p ($gpu): $got, reference $want"
